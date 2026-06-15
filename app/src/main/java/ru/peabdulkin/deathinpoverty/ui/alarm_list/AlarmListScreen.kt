@@ -19,6 +19,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -37,6 +38,7 @@ fun AlarmListScreenRoute(
     appContainer: AppContainer,
     onCreateAlarm: () -> Unit,
     onEditAlarm: (Long) -> Unit,
+    onPreviewAlarm: () -> Unit,
 ) {
     val viewModel: AlarmListViewModel = viewModel(
         factory = AlarmListViewModel.factory(appContainer),
@@ -47,6 +49,7 @@ fun AlarmListScreenRoute(
         alarms = alarms,
         onCreateAlarm = onCreateAlarm,
         onEditAlarm = onEditAlarm,
+        onPreviewAlarm = onPreviewAlarm,
         onAlarmEnabledChanged = viewModel::onAlarmEnabledChanged,
     )
 }
@@ -57,6 +60,7 @@ private fun AlarmListScreen(
     alarms: List<Alarm>,
     onCreateAlarm: () -> Unit,
     onEditAlarm: (Long) -> Unit,
+    onPreviewAlarm: () -> Unit,
     onAlarmEnabledChanged: (Long, Boolean) -> Unit,
 ) {
     Scaffold(
@@ -64,6 +68,11 @@ private fun AlarmListScreen(
             TopAppBar(
                 title = {
                     Text("Будильники")
+                },
+                actions = {
+                    TextButton(onClick = onPreviewAlarm) {
+                        Text("Превью")
+                    }
                 },
             )
         },

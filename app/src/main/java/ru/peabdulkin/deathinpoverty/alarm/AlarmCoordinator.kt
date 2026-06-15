@@ -5,7 +5,7 @@ import ru.peabdulkin.deathinpoverty.domain.model.Alarm
 
 class AlarmCoordinator(
     private val repository: AlarmRepository,
-    private val scheduler: AlarmScheduler,
+    private val scheduler: AlarmScheduling,
 ) {
     suspend fun saveAlarm(alarm: Alarm): Alarm {
         val savedAlarm = repository.saveAlarm(alarm)

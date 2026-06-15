@@ -7,33 +7,41 @@ import androidx.activity.OnBackPressedCallback
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
-import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.lifecycle.lifecycleScope
+import ru.peabdulkin.deathinpoverty.R
 import ru.peabdulkin.deathinpoverty.alarm.AlarmPlayer
 import ru.peabdulkin.deathinpoverty.alarm.AlarmReceiver
+import ru.peabdulkin.deathinpoverty.appContainer
 import ru.peabdulkin.deathinpoverty.ui.theme.DeathInPovertyTheme
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 class AlarmRingingActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -47,7 +55,14 @@ class AlarmRingingActivity : ComponentActivity() {
             },
         )
 
+        val isPreview = intent.getBooleanExtra(AlarmReceiver.EXTRA_PREVIEW, false)
+        val alarmId = intent.getLongExtra(AlarmReceiver.EXTRA_ALARM_ID, -1L)
+        if (!isPreview && alarmId == -1L) {
+            finish()
+            return
+        }
         val alarmTime = intent.getStringExtra(AlarmReceiver.EXTRA_ALARM_TIME) ?: "--:--"
+        val fromAlarm = intent.getBooleanExtra(AlarmReceiver.EXTRA_FROM_ALARM, false)
 
         setContent {
             DeathInPovertyTheme {
@@ -58,6 +73,25 @@ class AlarmRingingActivity : ComponentActivity() {
                         finish()
                     },
                 )
+            }
+        }
+
+        if (isPreview) return
+
+        lifecycleScope.launch {
+            val alarm = withContext(Dispatchers.IO) {
+                applicationContext.appContainer.alarmRepository.getAlarmById(alarmId)
+            }
+            if (alarm == null) {
+                finish()
+                return@launch
+            }
+
+            AlarmPlayer.start(applicationContext)
+            if (alarm.enabled && !fromAlarm) {
+                withContext(Dispatchers.IO) {
+                    applicationContext.appContainer.alarmCoordinator.handleAlarmTriggered(alarmId)
+                }
             }
         }
     }
@@ -78,6 +112,7 @@ class AlarmRingingActivity : ComponentActivity() {
     }
 }
 
+@Preview
 @Composable
 private fun AlarmRingingScreen(
     alarmTime: String,
@@ -86,140 +121,76 @@ private fun AlarmRingingScreen(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(
-                Brush.verticalGradient(
-                    colors = listOf(
-                        Color(0xFF081B33),
-                        Color(0xFF11355B),
-                        Color(0xFF1F5A7A),
-                    ),
-                ),
-            ),
+            .background(Color(0xFF101113)),
     ) {
         Column(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(24.dp),
-            verticalArrangement = Arrangement.SpaceEvenly,
+            verticalArrangement = Arrangement.Center,
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
+            LionAvatar()
+
             Column(
+                modifier = Modifier.padding(top = 56.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 Text(
-                    text = "Подъём",
-                    style = MaterialTheme.typography.headlineMedium,
+                    text = "смерть в нищете",
                     color = Color.White,
-                    fontWeight = FontWeight.SemiBold,
+                    fontSize = 36.sp,
+                    fontWeight = FontWeight.ExtraBold,
                 )
                 Text(
-                    text = alarmTime,
-                    style = MaterialTheme.typography.displayLarge,
-                    color = Color.White,
-                    fontWeight = FontWeight.Bold,
+                    text = "Будильник $alarmTime",
+                    color = Color(0xFFB7BAC2),
+                    style = MaterialTheme.typography.headlineSmall,
+                    fontWeight = FontWeight.Medium,
                 )
             }
 
-            AlarmIllustration()
-
-            TextButton(
-                onClick = onDismiss,
-                shape = CircleShape,
-                colors = ButtonDefaults.textButtonColors(
-                    containerColor = Color(0xFFFFB347),
-                    contentColor = Color(0xFF12263F),
-                ),
-                modifier = Modifier.size(150.dp),
+            Row(
+                modifier = Modifier.padding(top = 96.dp),
+                horizontalArrangement = Arrangement.spacedBy(48.dp),
+                verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text(
-                    text = "Стоп",
-                    style = MaterialTheme.typography.headlineSmall,
-                    fontWeight = FontWeight.Bold,
-                )
+                StopAlarmButton(onClick = onDismiss)
+                StopAlarmButton(onClick = onDismiss)
             }
         }
     }
 }
 
 @Composable
-private fun AlarmIllustration() {
-    Canvas(
-        modifier = Modifier.size(260.dp),
+private fun LionAvatar() {
+    Image(
+        painter = painterResource(R.drawable.lion),
+        contentDescription = null,
+        contentScale = ContentScale.Crop,
+        modifier = Modifier
+            .size(172.dp)
+            .clip(CircleShape)
+            .border(5.dp, Color(0xFF24272C), CircleShape),
+    )
+}
+
+@Composable
+private fun StopAlarmButton(onClick: () -> Unit) {
+    Button(
+        onClick = onClick,
+        shape = CircleShape,
+        colors = ButtonDefaults.buttonColors(
+            containerColor = Color(0xFF22C36A),
+            contentColor = Color.White,
+        ),
+        modifier = Modifier.size(104.dp),
     ) {
-        val center = center
-        val faceRadius = size.minDimension * 0.28f
-
-        drawCircle(
-            color = Color(0x33FFFFFF),
-            radius = size.minDimension * 0.48f,
-            center = center,
-        )
-        drawCircle(
-            color = Color.White,
-            radius = faceRadius,
-            center = center,
-        )
-        drawCircle(
-            color = Color(0xFF1B4B72),
-            radius = faceRadius,
-            center = center,
-            style = Stroke(width = 16f),
-        )
-
-        drawArc(
-            color = Color(0xFFFFB347),
-            startAngle = 205f,
-            sweepAngle = 55f,
-            useCenter = false,
-            topLeft = Offset(center.x - faceRadius * 1.15f, center.y - faceRadius * 1.6f),
-            size = Size(faceRadius * 0.9f, faceRadius * 0.7f),
-            style = Stroke(width = 18f, cap = StrokeCap.Round),
-        )
-        drawArc(
-            color = Color(0xFFFFB347),
-            startAngle = -80f,
-            sweepAngle = 55f,
-            useCenter = false,
-            topLeft = Offset(center.x + faceRadius * 0.25f, center.y - faceRadius * 1.6f),
-            size = Size(faceRadius * 0.9f, faceRadius * 0.7f),
-            style = Stroke(width = 18f, cap = StrokeCap.Round),
-        )
-
-        drawLine(
-            color = Color(0xFF1B4B72),
-            start = center,
-            end = Offset(center.x, center.y - faceRadius * 0.55f),
-            strokeWidth = 12f,
-            cap = StrokeCap.Round,
-        )
-        drawLine(
-            color = Color(0xFF1B4B72),
-            start = center,
-            end = Offset(center.x + faceRadius * 0.48f, center.y),
-            strokeWidth = 12f,
-            cap = StrokeCap.Round,
-        )
-
-        drawCircle(
-            color = Color(0xFFFFB347),
-            radius = 12f,
-            center = center,
-        )
-
-        drawLine(
-            color = Color.White,
-            start = Offset(center.x - faceRadius * 0.55f, center.y + faceRadius * 1.1f),
-            end = Offset(center.x - faceRadius * 0.2f, center.y + faceRadius * 0.75f),
-            strokeWidth = 18f,
-            cap = StrokeCap.Round,
-        )
-        drawLine(
-            color = Color.White,
-            start = Offset(center.x + faceRadius * 0.55f, center.y + faceRadius * 1.1f),
-            end = Offset(center.x + faceRadius * 0.2f, center.y + faceRadius * 0.75f),
-            strokeWidth = 18f,
-            cap = StrokeCap.Round,
+        Image(
+            painter = painterResource(R.drawable.accept_call_icon),
+            contentDescription = null,
+            modifier = Modifier.size(48.dp),
         )
     }
 }

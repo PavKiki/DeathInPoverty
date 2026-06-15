@@ -6,22 +6,24 @@ import android.content.Context
 import android.content.Intent
 import ru.peabdulkin.deathinpoverty.MainActivity
 import ru.peabdulkin.deathinpoverty.domain.model.Alarm
+import ru.peabdulkin.deathinpoverty.ui.ringing.AlarmRingingActivity
 
 class AlarmScheduler(
     private val context: Context,
     private val alarmTimeCalculator: AlarmTimeCalculator,
-) {
+) : AlarmScheduling {
     private val alarmManager: AlarmManager
         get() = context.getSystemService(AlarmManager::class.java)
 
-    fun schedule(alarm: Alarm) {
+    override fun schedule(alarm: Alarm) {
         if (!alarm.enabled) {
             cancel(alarm.id)
             return
         }
 
+        cancel(alarm.id)
         val triggerAtMillis = alarmTimeCalculator.getNextTriggerAtMillis(alarm)
-        val operation = createPendingIntent(alarm.id)
+        val operation = createPendingIntent(alarm)
         val showAppIntent = PendingIntent.getActivity(
             context,
             alarm.id.toInt(),
@@ -37,8 +39,14 @@ class AlarmScheduler(
         )
     }
 
-    fun cancel(alarmId: Long) {
-        val pendingIntent = PendingIntent.getBroadcast(
+    override fun cancel(alarmId: Long) {
+        val pendingIntent = PendingIntent.getActivity(
+            context,
+            alarmId.toInt(),
+            Intent(context, AlarmRingingActivity::class.java),
+            PendingIntent.FLAG_NO_CREATE or PendingIntent.FLAG_IMMUTABLE,
+        )
+        val legacyPendingIntent = PendingIntent.getBroadcast(
             context,
             alarmId.toInt(),
             Intent(context, AlarmReceiver::class.java),
@@ -46,14 +54,16 @@ class AlarmScheduler(
         )
 
         pendingIntent?.let { alarmManager.cancel(it) }
+        legacyPendingIntent?.let { alarmManager.cancel(it) }
     }
 
-    private fun createPendingIntent(alarmId: Long): PendingIntent {
+    private fun createPendingIntent(alarm: Alarm): PendingIntent {
         return PendingIntent.getBroadcast(
             context,
-            alarmId.toInt(),
+            alarm.id.toInt(),
             Intent(context, AlarmReceiver::class.java).apply {
-                putExtra(AlarmReceiver.EXTRA_ALARM_ID, alarmId)
+                putExtra(AlarmReceiver.EXTRA_ALARM_ID, alarm.id)
+                putExtra(AlarmReceiver.EXTRA_ALARM_TIME, alarm.formattedTime())
             },
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
