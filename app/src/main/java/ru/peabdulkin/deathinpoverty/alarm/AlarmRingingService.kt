@@ -1,6 +1,7 @@
 package ru.peabdulkin.deathinpoverty.alarm
 
 import android.app.ActivityOptions
+import android.app.AlarmManager
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -11,6 +12,7 @@ import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.os.Build
 import android.os.IBinder
+import android.provider.Settings
 import android.util.Log
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
@@ -34,7 +36,9 @@ class AlarmRingingService : Service() {
         val ringingIntent = createRingingPendingIntent(alarmId, alarmTime)
         startForegroundCompat(buildNotification(alarmTime, ringingIntent))
         AlarmPlayer.start(applicationContext)
+        openRingingActivityDirectlyIfAllowed(alarmId, alarmTime)
         openRingingActivity(ringingIntent)
+        scheduleSystemRingingActivityRetry(alarmId, alarmTime)
         return START_NOT_STICKY
     }
 
@@ -84,13 +88,32 @@ class AlarmRingingService : Service() {
         }
     }
 
-    private fun createRingingPendingIntent(alarmId: Long, alarmTime: String): PendingIntent {
-        val intent = Intent(this, AlarmRingingActivity::class.java).apply {
-            putExtra(AlarmReceiver.EXTRA_ALARM_ID, alarmId)
-            putExtra(AlarmReceiver.EXTRA_ALARM_TIME, alarmTime)
-            putExtra(AlarmReceiver.EXTRA_FROM_ALARM, true)
-            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP
+    private fun openRingingActivityDirectlyIfAllowed(alarmId: Long, alarmTime: String) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && !Settings.canDrawOverlays(this)) {
+            return
         }
+
+        try {
+            startActivity(createRingingActivityIntent(alarmId, alarmTime))
+        } catch (exception: RuntimeException) {
+            Log.w(TAG, "Could not directly open alarm ringing activity", exception)
+        }
+    }
+
+    private fun scheduleSystemRingingActivityRetry(alarmId: Long, alarmTime: String) {
+        val alarmManager = getSystemService(AlarmManager::class.java)
+        val retryIntent = createSystemRetryPendingIntent(alarmId, alarmTime)
+        alarmManager.setAlarmClock(
+            AlarmManager.AlarmClockInfo(
+                System.currentTimeMillis() + FULL_SCREEN_RETRY_DELAY_MILLIS,
+                retryIntent,
+            ),
+            retryIntent,
+        )
+    }
+
+    private fun createRingingPendingIntent(alarmId: Long, alarmTime: String): PendingIntent {
+        val intent = createRingingActivityIntent(alarmId, alarmTime)
         val flags = PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.VANILLA_ICE_CREAM) {
             PendingIntent.getActivity(
@@ -105,11 +128,36 @@ class AlarmRingingService : Service() {
         }
     }
 
+    private fun createSystemRetryPendingIntent(alarmId: Long, alarmTime: String): PendingIntent {
+        val intent = createRingingActivityIntent(alarmId, alarmTime)
+        val flags = PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.VANILLA_ICE_CREAM) {
+            PendingIntent.getActivity(
+                this,
+                FULL_SCREEN_RETRY_REQUEST_CODE,
+                intent,
+                flags,
+                createCreatorBackgroundActivityStartOptions().toBundle(),
+            )
+        } else {
+            PendingIntent.getActivity(this, FULL_SCREEN_RETRY_REQUEST_CODE, intent, flags)
+        }
+    }
+
+    private fun createRingingActivityIntent(alarmId: Long, alarmTime: String): Intent {
+        return Intent(this, AlarmRingingActivity::class.java).apply {
+            putExtra(AlarmReceiver.EXTRA_ALARM_ID, alarmId)
+            putExtra(AlarmReceiver.EXTRA_ALARM_TIME, alarmTime)
+            putExtra(AlarmReceiver.EXTRA_FROM_ALARM, true)
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP
+        }
+    }
+
     private fun createSenderBackgroundActivityStartOptions(): ActivityOptions {
         return ActivityOptions.makeBasic().apply {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
                 setPendingIntentBackgroundActivityStartMode(
-                    ActivityOptions.MODE_BACKGROUND_ACTIVITY_START_ALLOWED,
+                    backgroundActivityStartMode(),
                 )
             }
         }
@@ -119,9 +167,18 @@ class AlarmRingingService : Service() {
         return ActivityOptions.makeBasic().apply {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.VANILLA_ICE_CREAM) {
                 setPendingIntentCreatorBackgroundActivityStartMode(
-                    ActivityOptions.MODE_BACKGROUND_ACTIVITY_START_ALLOWED,
+                    backgroundActivityStartMode(),
                 )
             }
+        }
+    }
+
+    private fun backgroundActivityStartMode(): Int {
+        return if (Build.VERSION.SDK_INT >= 36) {
+            ActivityOptions.MODE_BACKGROUND_ACTIVITY_START_ALLOW_ALWAYS
+        } else {
+            @Suppress("DEPRECATION")
+            ActivityOptions.MODE_BACKGROUND_ACTIVITY_START_ALLOWED
         }
     }
 
@@ -143,6 +200,8 @@ class AlarmRingingService : Service() {
         private const val TAG = "AlarmRingingService"
         private const val CHANNEL_ID = "alarm_ringing"
         private const val NOTIFICATION_ID = 10_001
+        private const val FULL_SCREEN_RETRY_REQUEST_CODE = 20_001
+        private const val FULL_SCREEN_RETRY_DELAY_MILLIS = 750L
 
         fun start(context: Context, alarmId: Long, alarmTime: String) {
             val intent = Intent(context, AlarmRingingService::class.java).apply {
@@ -153,6 +212,14 @@ class AlarmRingingService : Service() {
         }
 
         fun stop(context: Context) {
+            val alarmManager = context.getSystemService(AlarmManager::class.java)
+            val retryIntent = PendingIntent.getActivity(
+                context,
+                FULL_SCREEN_RETRY_REQUEST_CODE,
+                Intent(context, AlarmRingingActivity::class.java),
+                PendingIntent.FLAG_NO_CREATE or PendingIntent.FLAG_IMMUTABLE,
+            )
+            retryIntent?.let(alarmManager::cancel)
             context.stopService(Intent(context, AlarmRingingService::class.java))
         }
     }

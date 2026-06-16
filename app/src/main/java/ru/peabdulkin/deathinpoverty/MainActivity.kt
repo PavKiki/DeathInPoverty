@@ -41,7 +41,9 @@ class MainActivity : ComponentActivity() {
             return
         }
 
-        promptFullScreenIntentAccessIfNeeded()
+        if (!promptFullScreenIntentAccessIfNeeded()) {
+            promptOverlayAccessIfNeeded()
+        }
     }
 
     private fun hasNotificationPermission(): Boolean {
@@ -50,14 +52,25 @@ class MainActivity : ComponentActivity() {
         return ContextCompat.checkSelfPermission(this, permission) == PackageManager.PERMISSION_GRANTED
     }
 
-    private fun promptFullScreenIntentAccessIfNeeded() {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE) return
+    private fun promptFullScreenIntentAccessIfNeeded(): Boolean {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE) return false
 
         val notificationManager = getSystemService(NotificationManager::class.java)
-        if (notificationManager.canUseFullScreenIntent()) return
+        if (notificationManager.canUseFullScreenIntent()) return false
 
         startActivity(
             Intent(Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT).apply {
+                data = Uri.parse("package:$packageName")
+            },
+        )
+        return true
+    }
+
+    private fun promptOverlayAccessIfNeeded() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M || Settings.canDrawOverlays(this)) return
+
+        startActivity(
+            Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION).apply {
                 data = Uri.parse("package:$packageName")
             },
         )
