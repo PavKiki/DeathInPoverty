@@ -34,16 +34,19 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.lifecycleScope
-import ru.peabdulkin.deathinpoverty.R
-import ru.peabdulkin.deathinpoverty.alarm.AlarmPlayer
-import ru.peabdulkin.deathinpoverty.alarm.AlarmReceiver
-import ru.peabdulkin.deathinpoverty.appContainer
-import ru.peabdulkin.deathinpoverty.ui.theme.DeathInPovertyTheme
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import ru.peabdulkin.deathinpoverty.R
+import ru.peabdulkin.deathinpoverty.alarm.AlarmPlayer
+import ru.peabdulkin.deathinpoverty.alarm.AlarmReceiver
+import ru.peabdulkin.deathinpoverty.alarm.AlarmRingingService
+import ru.peabdulkin.deathinpoverty.appContainer
+import ru.peabdulkin.deathinpoverty.ui.theme.DeathInPovertyTheme
 
 class AlarmRingingActivity : ComponentActivity() {
+    private var startedFromAlarm = false
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
@@ -62,13 +65,14 @@ class AlarmRingingActivity : ComponentActivity() {
             return
         }
         val alarmTime = intent.getStringExtra(AlarmReceiver.EXTRA_ALARM_TIME) ?: "--:--"
-        val fromAlarm = intent.getBooleanExtra(AlarmReceiver.EXTRA_FROM_ALARM, false)
+        startedFromAlarm = intent.getBooleanExtra(AlarmReceiver.EXTRA_FROM_ALARM, false)
 
         setContent {
             DeathInPovertyTheme {
                 AlarmRingingScreen(
                     alarmTime = alarmTime,
                     onDismiss = {
+                        AlarmRingingService.stop(applicationContext)
                         AlarmPlayer.stop()
                         finish()
                     },
@@ -82,13 +86,13 @@ class AlarmRingingActivity : ComponentActivity() {
             val alarm = withContext(Dispatchers.IO) {
                 applicationContext.appContainer.alarmRepository.getAlarmById(alarmId)
             }
-            if (alarm == null) {
+            if (alarm == null || (!startedFromAlarm && !alarm.enabled)) {
                 finish()
                 return@launch
             }
 
-            AlarmPlayer.start(applicationContext)
-            if (alarm.enabled && !fromAlarm) {
+            if (!startedFromAlarm) {
+                AlarmPlayer.start(applicationContext)
                 withContext(Dispatchers.IO) {
                     applicationContext.appContainer.alarmCoordinator.handleAlarmTriggered(alarmId)
                 }
@@ -97,7 +101,9 @@ class AlarmRingingActivity : ComponentActivity() {
     }
 
     override fun onDestroy() {
-        AlarmPlayer.stop()
+        if (!startedFromAlarm) {
+            AlarmPlayer.stop()
+        }
         super.onDestroy()
     }
 
@@ -143,12 +149,6 @@ private fun AlarmRingingScreen(
                     fontSize = 36.sp,
                     fontWeight = FontWeight.ExtraBold,
                 )
-                Text(
-                    text = "Будильник $alarmTime",
-                    color = Color(0xFFB7BAC2),
-                    style = MaterialTheme.typography.headlineSmall,
-                    fontWeight = FontWeight.Medium,
-                )
             }
 
             Row(
@@ -190,7 +190,7 @@ private fun StopAlarmButton(onClick: () -> Unit) {
         Image(
             painter = painterResource(R.drawable.accept_call_icon),
             contentDescription = null,
-            modifier = Modifier.size(48.dp),
+            modifier = Modifier.size(42.dp),
         )
     }
 }
